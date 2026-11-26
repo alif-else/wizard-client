@@ -10,6 +10,10 @@ const origins = (process.env.CORS_ORIGIN ?? "http://localhost:3000")
 
 app.use(cors({ origin: origins }));
 
+app.get("/", (_req, res) => {
+  res.send("hello");
+});
+
 app.get("/api/name", (_req, res) => {
   res.json({ name: "eypatch wizard" });
 });

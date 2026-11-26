@@ -13,5 +13,6 @@ npm run dev            # API on http://localhost:4000
 
 ## Endpoints
 
+- `GET /` returns `hello`
 - `GET /api/name` returns `{ "name": "eypatch wizard" }`
 - `GET /api/health` checks the Postgres connection
