@@ -48,6 +48,7 @@ jobs:
         run: |
           ssh ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} 'bash -s' <<'EOF'
           set -euo pipefail
+          mkdir -p /srv/wizard/api
           cd /srv/wizard/api
           git fetch origin main
           git reset --hard origin/main
