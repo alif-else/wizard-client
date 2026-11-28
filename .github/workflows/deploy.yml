@@ -1,0 +1,69 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Never run two deploys at the same time.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  # CI: runs on every push and pull request.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Syntax check
+        run: for f in src/*.js; do node --check "$f"; done
+
+  # CD: runs only on pushes to main, and only if CI passed.
+  deploy:
+    needs: check
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Set up SSH key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          echo "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+
+      - name: Deploy on server
+        run: |
+          ssh ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} 'bash -s' <<'EOF'
+          set -euo pipefail
+          cd /srv/wizard/api
+          git fetch origin main
+          git reset --hard origin/main
+          npm ci --omit=dev
+          sudo systemctl restart wizard-api
+
+          # Wait up to 20s for the API to report healthy.
+          for i in $(seq 1 10); do
+            if curl -fsS localhost:4000/api/health; then
+              echo
+              echo "Deploy OK"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "API did not become healthy"
+          sudo journalctl -u wizard-api -n 50 --no-pager
+          exit 1
+          EOF
