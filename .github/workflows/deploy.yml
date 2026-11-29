@@ -12,6 +12,9 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
 jobs:
   # CI: runs on every push and pull request.
   check:
@@ -30,13 +33,46 @@ jobs:
       - name: Syntax check
         run: for f in src/*.js; do node --check "$f"; done
 
-  # CD: runs only on pushes to main, and only if CI passed.
-  deploy:
+  # Build the image and push it to GitHub Container Registry.
+  build:
     needs: check
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    environment: production
+    permissions:
+      contents: read
+      packages: write
     steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:sha-${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # CD: copy the compose file to the server, pull this exact image, restart.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+
       - name: Set up SSH key
         run: |
           mkdir -p ~/.ssh
@@ -44,35 +80,34 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           echo "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
 
+      - name: Copy compose file
+        run: |
+          ssh ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} 'mkdir -p /srv/wizard/api'
+          scp docker-compose.yml ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:/srv/wizard/api/docker-compose.yml
+
       - name: Deploy on server
         run: |
           ssh ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} 'bash -s' <<'EOF'
           set -euo pipefail
-          APP_DIR=/srv/wizard/api
-          REPO_URL=git@github-repo:alif-else/wizard-client.git
+          cd /srv/wizard/api
 
-          mkdir -p "$APP_DIR"
-          cd "$APP_DIR"
+          # Pin this deploy to the image CI just built.
+          export API_IMAGE=${{ env.IMAGE }}:sha-${{ github.sha }}
 
-          # First deploy: turn the folder into a git checkout (works even if not empty).
-          if [ ! -d .git ]; then
-            git init -b main
-            git remote add origin "$REPO_URL"
-          fi
-          git remote set-url origin "$REPO_URL"
+          # Short-lived job token: valid only while this job runs.
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker compose pull api
+          docker logout ghcr.io
 
-          git fetch origin main
-          git reset --hard origin/main
-
-          # Secrets live in $APP_DIR/.env on the server (gitignored, survives reset).
-          docker compose up -d --build --remove-orphans
+          # Secrets (POSTGRES_PASSWORD, CORS_ORIGIN) come from .env in this folder.
+          docker compose up -d --no-build --remove-orphans
           docker image prune -f
 
           # Wait up to 60s for the API to report healthy.
           for i in $(seq 1 30); do
             if curl -fsS localhost:4000/api/health; then
               echo
-              echo "Deploy OK"
+              echo "Deploy OK: $API_IMAGE"
               exit 0
             fi
             sleep 2

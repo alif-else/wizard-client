@@ -19,9 +19,11 @@ docker compose up -d --build   # API on http://localhost:4000, Postgres on :5432
 
 ## Deploy
 
-Pushing to `main` runs CI, then SSHes to the server and runs
-`docker compose up -d --build` in `/srv/wizard/api`. The server needs Docker,
-git, and a `.env` file in that folder with `POSTGRES_PASSWORD` and `CORS_ORIGIN`.
+Pushing to `main` runs CI, builds the image and pushes it to
+`ghcr.io/alif-else/wizard-client` (tags `sha-<commit>` and `latest`). The deploy
+job then copies `docker-compose.yml` to `/srv/wizard/api` on the server, pulls
+that exact image and restarts it. The server needs only Docker and a `.env`
+file in that folder with `POSTGRES_PASSWORD` and `CORS_ORIGIN`.
 
 ## Endpoints
 

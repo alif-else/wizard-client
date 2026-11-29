@@ -17,6 +17,9 @@ services:
       retries: 10
 
   api:
+    # Server: pulls the CI-built image (API_IMAGE is set by the deploy job).
+    # Local: `docker compose up --build` builds from the Dockerfile instead.
+    image: ${API_IMAGE:-ghcr.io/alif-else/wizard-client:latest}
     build: .
     restart: unless-stopped
     environment:
