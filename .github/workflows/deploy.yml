@@ -48,14 +48,28 @@ jobs:
         run: |
           ssh ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} 'bash -s' <<'EOF'
           set -euo pipefail
-          cd /srv/wizard/api
+          APP_DIR=/srv/wizard/api
+          REPO_URL=git@github-repo:alif-else/wizard-client.git
+
+          mkdir -p "$APP_DIR"
+          cd "$APP_DIR"
+
+          # First deploy: turn the folder into a git checkout (works even if not empty).
+          if [ ! -d .git ]; then
+            git init -b main
+            git remote add origin "$REPO_URL"
+          fi
+          git remote set-url origin "$REPO_URL"
+
           git fetch origin main
           git reset --hard origin/main
-          npm ci --omit=dev
-          sudo systemctl restart wizard-api
 
-          # Wait up to 20s for the API to report healthy.
-          for i in $(seq 1 10); do
+          # Secrets live in $APP_DIR/.env on the server (gitignored, survives reset).
+          docker compose up -d --build --remove-orphans
+          docker image prune -f
+
+          # Wait up to 60s for the API to report healthy.
+          for i in $(seq 1 30); do
             if curl -fsS localhost:4000/api/health; then
               echo
               echo "Deploy OK"
@@ -64,6 +78,7 @@ jobs:
             sleep 2
           done
           echo "API did not become healthy"
-          sudo journalctl -u wizard-api -n 50 --no-pager
+          docker compose ps
+          docker compose logs --tail=50 api
           exit 1
           EOF
