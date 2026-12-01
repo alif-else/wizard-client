@@ -23,7 +23,8 @@ Pushing to `main` runs CI, builds the image and pushes it to
 `ghcr.io/alif-else/wizard-client` (tags `sha-<commit>` and `latest`). The deploy
 job then copies `docker-compose.yml` to `/srv/wizard/api` on the server, pulls
 that exact image and restarts it. The server needs only Docker and a `.env`
-file in that folder with `POSTGRES_PASSWORD` and `CORS_ORIGIN`.
+file in that folder with `POSTGRES_PASSWORD` and `CORS_ORIGIN=https://wizard.akiki.tech`.
+The frontend should use `https://api.client.akiki.tech` as its API base URL.
 
 ## Endpoints
 
